@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snare</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <svg class="logo-icon" viewBox="0 0 32 32" fill="none">
+        <circle cx="16" cy="16" r="14" stroke="var(--accent)" stroke-width="1.5"/>
+        <path d="M8 16 C8 10, 16 6, 24 10" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>
+        <path d="M8 16 C8 22, 16 26, 24 22" stroke="var(--accent-dim)" stroke-width="1.5" stroke-linecap="round"/>
+        <circle cx="16" cy="16" r="3" fill="var(--accent)"/>
+        <line x1="16" y1="13" x2="16" y2="4" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"/>
+      </svg>
+      <span class="logo-text">SNARE</span>
+      <span class="logo-version">v1.0.1</span>
+    </div>
+    <nav class="sidebar-nav">
+      <a href="#" class="nav-item active" data-page="dashboard">
+        <svg viewBox="0 0 20 20" fill="none"><rect x="2" y="2" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="11" y="2" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="11" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.5"/><rect x="11" y="11" width="7" height="7" rx="1" stroke="currentColor" stroke-width="1.5"/></svg>
+        Dashboard
+      </a>
+      <a href="#" class="nav-item" data-page="queue">
+        <svg viewBox="0 0 20 20" fill="none"><path d="M4 6h12M4 10h12M4 14h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Queue
+        <span class="nav-badge" id="queue-badge" style="display:none">0</span>
+      </a>
+      <a href="#" class="nav-item" data-page="archive">
+        <svg viewBox="0 0 20 20" fill="none"><rect x="2" y="5" width="16" height="12" rx="1" stroke="currentColor" stroke-width="1.5"/><path d="M2 8h16" stroke="currentColor" stroke-width="1.5"/><path d="M8 11h4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Archive
+      </a>
+      <a href="#" class="nav-item" data-page="cookies">
+        <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5"/><path d="M7 10h.01M10 7h.01M13 13h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Cookie Profiles
+      </a>
+      <a href="#" class="nav-item" data-page="settings">
+        <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="2.5" stroke="currentColor" stroke-width="1.5"/><path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.22 4.22l1.42 1.42M14.36 14.36l1.42 1.42M4.22 15.78l1.42-1.42M14.36 5.64l1.42-1.42" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Settings
+      </a>
+    </nav>
+    <div class="sidebar-status">
+      <div class="status-row">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-label">Connecting…</span>
+      </div>
+      <div class="disk-bar-wrap">
+        <div class="disk-bar-label"><span>Disk</span><span id="disk-pct">—</span></div>
+        <div class="disk-bar"><div class="disk-bar-fill" id="disk-fill"></div></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <header class="topbar">
+      <h1 class="page-title" id="page-title">Dashboard</h1>
+      <button class="btn btn-primary" id="new-job-btn">
+        <svg viewBox="0 0 20 20" fill="none"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        New Download
+      </button>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<!-- Modal: New Download -->
+<div class="modal-overlay" id="modal-new-job" style="display:none">
+  <div class="modal">
+    <div class="modal-header">
+      <h2>New Download</h2>
+      <button class="modal-close" id="close-modal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="field">
+        <label>URL</label>
+        <input type="url" id="job-url" placeholder="https://youtube.com/watch?v=… or any supported URL">
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Tool</label>
+          <select id="job-tool">
+            <option value="auto">Auto-detect</option>
+            <option value="yt-dlp">yt-dlp</option>
+            <option value="gallery-dl">gallery-dl</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Cookie Profile</label>
+          <select id="job-cookie"><option value="">None</option></select>
+        </div>
+      </div>
+      <div class="field-row">
+        <div class="field">
+          <label>Quality (yt-dlp)</label>
+          <select id="job-quality">
+            <option value="">Best available</option>
+            <option value="bestvideo+bestaudio">Best video+audio</option>
+            <option value="bestvideo[height<=1080]+bestaudio">Max 1080p</option>
+            <option value="bestvideo[height<=720]+bestaudio">Max 720p</option>
+            <option value="worstvideo+worstaudio">Smallest file</option>
+          </select>
+        </div>
+        <div class="field checkboxes">
+          <label>Options</label>
+          <label class="checkbox-label"><input type="checkbox" id="job-audio-only"> Audio only (MP3)</label>
+          <label class="checkbox-label"><input type="checkbox" id="job-write-subs"> Download subtitles</label>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" id="cancel-modal">Cancel</button>
+      <button class="btn btn-primary" id="submit-job">
+        <svg viewBox="0 0 20 20" fill="none"><path d="M4 16L16 4M16 4H8M16 4v8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Enqueue
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Log Viewer -->
+<div class="modal-overlay" id="modal-log" style="display:none">
+  <div class="modal modal-wide">
+    <div class="modal-header">
+      <h2>Job Log</h2>
+      <button class="modal-close" id="close-log-modal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="log-terminal" id="log-output">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: Media Player -->
+<div class="modal-overlay" id="modal-media" style="display:none">
+  <div class="modal modal-wide">
+    <div class="modal-header">
+      <h2 id="media-modal-title">Preview</h2>
+      <div style="display:flex;align-items:center;gap:10px">
+        <a id="media-download-btn" href="#" class="btn btn-primary btn-sm">⬇ Download</a>
+        <button class="modal-close" id="close-media-modal">✕</button>
+      </div>
+    </div>
+    <div class="modal-body" id="media-modal-content"></div>
+  </div>
+</div>
+
+<!-- Modal: Cookie Import -->
+<div class="modal-overlay" id="modal-cookie" style="display:none">
+  <div class="modal modal-wide">
+    <div class="modal-header">
+      <h2 id="cookie-modal-title">Cookie Profile</h2>
+      <button class="modal-close" id="close-cookie-modal">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="cookie-modal-content"></div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container" id="toasts"></div>
+<script src="/static/js/app.js"></script>
+</body>
+</html>

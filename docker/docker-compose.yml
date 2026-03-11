@@ -1,0 +1,28 @@
+services:
+  snare:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: snare
+    restart: unless-stopped
+    ports:
+      - "${SNARE_PORT:-8080}:8080"
+    volumes:
+      - snare_data:/opt/snare/data
+      - snare_downloads:/opt/snare/downloads
+      # Optional: mount a host directory for downloads
+      # - /your/media/path:/opt/snare/downloads
+    environment:
+      - SNARE_DB=/opt/snare/data/snare.db
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/api/system/info"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  snare_data:
+    driver: local
+  snare_downloads:
+    driver: local
