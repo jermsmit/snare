@@ -1,4 +1,4 @@
-# 🪤 Snare
+# Snare
 
 > Self-hosted media download manager with a web interface.
 
@@ -8,7 +8,7 @@ Snare wraps [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`gallery-dl`](http
 
 ---
 
-## ✨ Features
+## Features
 
 - **Download queue** — Submit any URL and track progress live with real-time log streaming
 - **Auto tool detection** — Automatically picks yt-dlp or gallery-dl based on the URL domain
@@ -21,7 +21,7 @@ Snare wraps [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`gallery-dl`](http
 
 ---
 
-## 📸 Screenshots
+## Screenshots
 
 | Dashboard | Queue |
 |-----------|-------|
@@ -37,7 +37,7 @@ Snare wraps [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) and [`gallery-dl`](http
 
 ---
 
-## 🌐 Supported Sites
+## Supported Sites
 
 Snare inherits full site support from its underlying tools:
 
@@ -48,7 +48,7 @@ Snare inherits full site support from its underlying tools:
 
 ---
 
-## 🚀 Installation
+## Installation
 
 ### Requirements
 
@@ -99,7 +99,7 @@ Open that in your browser — Snare is ready to use.
 
 ---
 
-## ⚙️ Post-Install Configuration
+## Post-Install Configuration
 
 ### Change the port
 
@@ -139,7 +139,7 @@ In the web UI go to **Settings** and adjust:
 
 ---
 
-## 🔧 Service Management
+## Service Management
 
 ```bash
 # Check status
@@ -163,7 +163,7 @@ sudo systemctl disable snare
 
 ---
 
-## 🍪 Cookie Authentication
+## Cookie Authentication
 
 Some sites require you to be logged in to download content (Patreon posts, YouTube memberships, Instagram private accounts, etc.). Snare handles this via cookie profiles.
 
@@ -237,7 +237,7 @@ sudo systemctl reload nginx
 
 ---
 
-## 🔄 Updating Snare
+## Updating Snare
 
 ```bash
 cd snare
@@ -249,7 +249,7 @@ The installer is fully idempotent — safe to re-run. It will update all files a
 
 ---
 
-## 🗂 Project Structure
+## Project Structure
 
 ```
 snare/
@@ -281,7 +281,7 @@ snare/
 
 ---
 
-## 🐛 Troubleshooting
+## Troubleshooting
 
 ### Service won't start
 ```bash
@@ -322,13 +322,13 @@ sudo bash installer/install.sh
 
 ---
 
-## 📄 License
+## License
 
 MIT — do whatever you want with it.
 
 ---
 
-## 🙏 Credits
+## Credits
 
 Snare is a frontend and orchestration layer built on top of:
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) — the best media downloader
