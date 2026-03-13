@@ -1,15 +1,27 @@
 #!/usr/bin/env bash
-# ─────────────────────────────────────────────
-#  Snare Installer — Ubuntu 20.04/22.04/24.04
-# ─────────────────────────────────────────────
+# ─────────────────────────────────────────────────────────────
+#  Snare Installer / Upgrader — Ubuntu 20.04 / 22.04 / 24.04
+#  Usage:
+#    Fresh install:  sudo bash installer/install.sh
+#    Upgrade:        sudo bash installer/install.sh --upgrade
+# ─────────────────────────────────────────────────────────────
 
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'; CYAN='\033[0;36m'; BOLD='\033[1m'; NC='\033[0m'
 
 SNARE_DIR="/opt/snare"
 SNARE_USER="snare"
 SNARE_PORT="${SNARE_PORT:-8080}"
-SNARE_VERSION="1.0.1"
+SNARE_VERSION="1.1.0"
 ERRORS=0
+UPGRADE=false
+PREVIOUS_VERSION="unknown"
+
+# Parse flags
+for arg in "$@"; do
+  case $arg in
+    --upgrade) UPGRADE=true ;;
+  esac
+done
 
 banner() {
   echo -e "${CYAN}"
@@ -21,7 +33,11 @@ banner() {
   echo "  ║   ███████║██║ ╚███║██║  ██║██║  ██║ ║"
   echo "  ║   ╚══════╝╚═╝  ╚══╝╚═╝  ╚═╝╚═╝  ╚═╝ ║"
   echo "  ║        Media Download Manager        ║"
-  echo "  ║              v${SNARE_VERSION}                ║"
+  if $UPGRADE; then
+    echo "  ║           Upgrading to v${SNARE_VERSION}         ║"
+  else
+    echo "  ║            Installing v${SNARE_VERSION}          ║"
+  fi
   echo "  ╚══════════════════════════════════════╝"
   echo -e "${NC}"
 }
@@ -34,26 +50,41 @@ step()    { echo -e "\n${BOLD}──── $* ────${NC}"; }
 
 check_root() {
   if [[ $EUID -ne 0 ]]; then
-    echo -e "${RED}Please run as root: sudo bash install.sh${NC}"
+    echo -e "${RED}Please run as root: sudo bash installer/install.sh${NC}"
     exit 1
   fi
 }
 
 check_os() {
-  step "Checking OS"
+  step "Checking system"
   if [[ -f /etc/os-release ]]; then
     . /etc/os-release
-    info "Detected: $PRETTY_NAME"
+    info "OS: $PRETTY_NAME"
     if [[ "$ID" != "ubuntu" ]]; then
       warn "Snare is tested on Ubuntu — proceeding anyway"
     fi
+  fi
+
+  if $UPGRADE; then
+    if systemctl is-active --quiet snare 2>/dev/null; then
+      # Try to get existing version
+      PREVIOUS_VERSION=$(grep -o '"version": "[^"]*"' "$SNARE_DIR/backend/api/routes/system.py" 2>/dev/null | grep -o '[0-9.]*' || echo "unknown")
+      info "Existing installation detected: v${PREVIOUS_VERSION}"
+      info "Upgrading to v${SNARE_VERSION}"
+    else
+      info "No running Snare service found — performing fresh install"
+      UPGRADE=false
+    fi
   else
-    warn "Cannot detect OS — proceeding anyway"
+    if systemctl is-active --quiet snare 2>/dev/null; then
+      warn "Snare is already installed. To upgrade, run: sudo bash installer/install.sh --upgrade"
+      warn "Continuing with reinstall…"
+    fi
   fi
 }
 
 install_system_deps() {
-  step "Installing system dependencies"
+  step "Installing / updating system dependencies"
   info "Running apt-get update…"
   if apt-get update -y; then
     success "apt-get update"
@@ -72,31 +103,46 @@ install_system_deps() {
   fi
 }
 
-install_yt_dlp() {
-  step "Installing yt-dlp"
+update_yt_dlp() {
+  step "Installing / updating yt-dlp"
+  if command -v yt-dlp &>/dev/null && $UPGRADE; then
+    info "Updating existing yt-dlp…"
+    if yt-dlp -U 2>&1 | grep -q "up-to-date\|Updated"; then
+      success "yt-dlp updated: $(yt-dlp --version)"
+      return
+    fi
+  fi
+  info "Downloading latest yt-dlp…"
   if curl -sSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp \
       -o /usr/local/bin/yt-dlp && chmod +x /usr/local/bin/yt-dlp; then
-    VER=$(yt-dlp --version 2>/dev/null || echo "unknown")
-    success "yt-dlp installed: $VER"
+    success "yt-dlp installed: $(yt-dlp --version 2>/dev/null || echo 'unknown')"
   else
     fail "yt-dlp installation failed"
   fi
 }
 
-install_gallery_dl() {
-  step "Installing gallery-dl"
-  if pip3 install -q gallery-dl --break-system-packages 2>/dev/null || pip3 install -q gallery-dl; then
-    VER=$(gallery-dl --version 2>/dev/null || echo "unknown")
-    success "gallery-dl installed: $VER"
+update_gallery_dl() {
+  step "Installing / updating gallery-dl"
+  if $UPGRADE; then
+    info "Upgrading gallery-dl…"
+    if pip3 install -q --upgrade gallery-dl --break-system-packages 2>/dev/null || \
+       pip3 install -q --upgrade gallery-dl; then
+      success "gallery-dl updated: $(gallery-dl --version 2>/dev/null || echo 'unknown')"
+      return
+    fi
+  fi
+  if pip3 install -q gallery-dl --break-system-packages 2>/dev/null || \
+     pip3 install -q gallery-dl; then
+    success "gallery-dl installed: $(gallery-dl --version 2>/dev/null || echo 'unknown')"
   else
     fail "gallery-dl installation failed"
   fi
 }
 
 create_user() {
-  step "Creating snare system user"
+  step "Checking snare system user"
   if id "$SNARE_USER" &>/dev/null; then
-    info "User '$SNARE_USER' already exists"
+    success "User '$SNARE_USER' already exists"
   else
     useradd --system --shell /usr/sbin/nologin --home "$SNARE_DIR" --create-home "$SNARE_USER"
     success "Created user: $SNARE_USER"
@@ -104,7 +150,7 @@ create_user() {
 }
 
 create_directories() {
-  step "Creating directories"
+  step "Ensuring directories exist"
   mkdir -p \
     "$SNARE_DIR/backend" \
     "$SNARE_DIR/frontend/static/css" \
@@ -113,21 +159,27 @@ create_directories() {
     "$SNARE_DIR/frontend/templates" \
     "$SNARE_DIR/data/cookies" \
     "$SNARE_DIR/downloads"
-  chown -R "$SNARE_USER":"$SNARE_USER" "$SNARE_DIR"
-  success "Directories created under $SNARE_DIR"
+  # Don't chown downloads — preserve existing file ownership on upgrade
+  chown -R "$SNARE_USER":"$SNARE_USER" "$SNARE_DIR/backend" "$SNARE_DIR/frontend" "$SNARE_DIR/data"
+  success "Directories ready"
 }
 
-install_python_deps() {
-  step "Setting up Python virtual environment"
-  if python3 -m venv "$SNARE_DIR/venv"; then
-    success "Virtual environment created"
+update_python_deps() {
+  step "Updating Python virtual environment"
+  if [[ ! -d "$SNARE_DIR/venv" ]]; then
+    info "Creating virtual environment…"
+    if python3 -m venv "$SNARE_DIR/venv"; then
+      success "Virtual environment created"
+    else
+      fail "Failed to create venv"
+      return
+    fi
   else
-    fail "Failed to create venv"
-    return
+    info "Virtual environment exists — updating packages"
   fi
-  info "Installing Python packages…"
+
   if "$SNARE_DIR/venv/bin/pip" install -q --upgrade pip && \
-     "$SNARE_DIR/venv/bin/pip" install -q \
+     "$SNARE_DIR/venv/bin/pip" install -q --upgrade \
        fastapi \
        "uvicorn[standard]" \
        aiosqlite \
@@ -135,14 +187,22 @@ install_python_deps() {
        python-multipart \
        jinja2 \
        aiofiles; then
-    success "Python dependencies installed"
+    success "Python dependencies up to date"
   else
     fail "Python package installation failed"
   fi
 }
 
+stop_service() {
+  if systemctl is-active --quiet snare 2>/dev/null; then
+    step "Stopping Snare service for upgrade"
+    systemctl stop snare
+    success "Service stopped"
+  fi
+}
+
 copy_files() {
-  step "Copying Snare files"
+  step "Installing Snare application files"
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   SNARE_SRC="$(dirname "$SCRIPT_DIR")"
 
@@ -153,23 +213,29 @@ copy_files() {
 
   cp -r "$SNARE_SRC/backend/"* "$SNARE_DIR/backend/"
   cp -r "$SNARE_SRC/frontend/"* "$SNARE_DIR/frontend/"
-  chown -R "$SNARE_USER":"$SNARE_USER" "$SNARE_DIR"
-  success "Files installed to $SNARE_DIR"
+  chown -R "$SNARE_USER":"$SNARE_USER" "$SNARE_DIR/backend" "$SNARE_DIR/frontend"
+  success "Application files installed (v${SNARE_VERSION})"
 }
 
 create_env_file() {
-  step "Writing environment config"
-  cat > "$SNARE_DIR/.env" <<ENVEOF
+  step "Checking environment config"
+  if [[ -f "$SNARE_DIR/.env" ]] && $UPGRADE; then
+    info "Preserving existing config at $SNARE_DIR/.env"
+    success "Config preserved"
+  else
+    cat > "$SNARE_DIR/.env" <<ENVEOF
 SNARE_DB=/opt/snare/data/snare.db
 SNARE_PORT=${SNARE_PORT}
 SNARE_DOWNLOAD_DIR=/opt/snare/downloads
 ENVEOF
-  chown "$SNARE_USER":"$SNARE_USER" "$SNARE_DIR/.env"
-  success "Config written to $SNARE_DIR/.env"
+    chown "$SNARE_USER":"$SNARE_USER" "$SNARE_DIR/.env"
+    success "Config written to $SNARE_DIR/.env"
+  fi
 }
 
-create_systemd_service() {
+install_service() {
   step "Installing systemd service"
+  # Always overwrite the service file to pick up any changes
   cat > /etc/systemd/system/snare.service <<SVCEOF
 [Unit]
 Description=Snare Media Download Manager
@@ -215,21 +281,32 @@ print_summary() {
   LOCAL_IP=$(hostname -I | awk '{print $1}')
   echo ""
   if [[ $ERRORS -eq 0 ]]; then
-    echo -e "${GREEN}╔══════════════════════════════════════════╗${NC}"
-    echo -e "${GREEN}║      Snare installed successfully! ✓     ║${NC}"
-    echo -e "${GREEN}╚══════════════════════════════════════════╝${NC}"
+    if $UPGRADE; then
+      echo -e "${GREEN}╔══════════════════════════════════════════════╗${NC}"
+      echo -e "${GREEN}║   Snare upgraded successfully!  v${PREVIOUS_VERSION} → v${SNARE_VERSION}  ║${NC}"
+      echo -e "${GREEN}╚══════════════════════════════════════════════╝${NC}"
+    else
+      echo -e "${GREEN}╔══════════════════════════════════════════╗${NC}"
+      echo -e "${GREEN}║      Snare installed successfully! ✓     ║${NC}"
+      echo -e "${GREEN}╚══════════════════════════════════════════╝${NC}"
+    fi
   else
     echo -e "${YELLOW}╔══════════════════════════════════════════╗${NC}"
-    echo -e "${YELLOW}║   Snare installed with ${ERRORS} warning(s)      ║${NC}"
+    echo -e "${YELLOW}║   Completed with ${ERRORS} error(s) — check above  ║${NC}"
     echo -e "${YELLOW}╚══════════════════════════════════════════╝${NC}"
   fi
   echo ""
   echo -e "  ${BOLD}Web Interface:${NC}  http://${LOCAL_IP}:${SNARE_PORT}"
+  echo -e "  ${BOLD}Version:${NC}        v${SNARE_VERSION}"
   echo -e "  ${BOLD}Service:${NC}        systemctl status snare"
   echo -e "  ${BOLD}Logs:${NC}           journalctl -u snare -f"
   echo -e "  ${BOLD}Downloads:${NC}      ${SNARE_DIR}/downloads"
   echo -e "  ${BOLD}Config:${NC}         ${SNARE_DIR}/.env"
   echo ""
+  if $UPGRADE; then
+    echo -e "  ${CYAN}Your existing downloads and settings were preserved.${NC}"
+    echo ""
+  fi
 }
 
 # ─── MAIN ───
@@ -237,12 +314,13 @@ banner
 check_root
 check_os
 install_system_deps
-install_yt_dlp
-install_gallery_dl
+update_yt_dlp
+update_gallery_dl
 create_user
 create_directories
-install_python_deps
+update_python_deps
+$UPGRADE && stop_service || true
 copy_files
 create_env_file
-create_systemd_service
+install_service
 print_summary

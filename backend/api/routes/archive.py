@@ -1,7 +1,11 @@
 import os
+import shutil
 import mimetypes
+import zipfile
+import io
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
 
 router = APIRouter()
 
@@ -32,7 +36,17 @@ def scan_dir(path: str, base: str) -> list:
         for entry in entries:
             rel = os.path.relpath(entry.path, base)
             if entry.is_dir():
-                items.append({'type': 'dir', 'name': entry.name, 'path': rel})
+                # Count children for display
+                try:
+                    child_count = sum(1 for _ in os.scandir(entry.path))
+                except:
+                    child_count = 0
+                items.append({
+                    'type': 'dir',
+                    'name': entry.name,
+                    'path': rel,
+                    'child_count': child_count,
+                })
             elif entry.is_file():
                 stat = entry.stat()
                 items.append({
@@ -73,6 +87,102 @@ async def download_file(path: str):
         media_type=mime or 'application/octet-stream',
         filename=filename,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'}
+    )
+
+@router.delete("/delete")
+async def delete_file(path: str):
+    sp = get_safe_path(path)
+    if not os.path.exists(sp):
+        raise HTTPException(status_code=404, detail="Not found")
+    if os.path.isfile(sp):
+        os.remove(sp)
+        # Clean up empty parent directories (but not the root download dir)
+        parent = os.path.dirname(sp)
+        base = os.path.realpath(DOWNLOAD_DIR)
+        while os.path.realpath(parent) != base:
+            try:
+                if not os.listdir(parent):
+                    os.rmdir(parent)
+                    parent = os.path.dirname(parent)
+                else:
+                    break
+            except Exception:
+                break
+        return {"deleted": True, "path": path}
+    elif os.path.isdir(sp):
+        shutil.rmtree(sp)
+        return {"deleted": True, "path": path}
+    raise HTTPException(status_code=400, detail="Not a file or directory")
+
+@router.delete("/delete-all")
+async def delete_all():
+    if not os.path.exists(DOWNLOAD_DIR):
+        return {"deleted": True, "message": "Already empty"}
+    count = 0
+    for entry in os.scandir(DOWNLOAD_DIR):
+        if entry.is_dir():
+            shutil.rmtree(entry.path)
+        else:
+            os.remove(entry.path)
+        count += 1
+    return {"deleted": True, "items_removed": count}
+
+@router.get("/download-zip")
+async def download_zip(path: str = ""):
+    """Stream the entire archive (or a subfolder) as a zip file."""
+    sp = get_safe_path(path)
+    if not os.path.exists(sp):
+        raise HTTPException(status_code=404, detail="Path not found")
+
+    zip_name = os.path.basename(sp.rstrip('/')) if path else "snare-archive"
+    zip_name = f"{zip_name}.zip"
+
+    # Calculate size estimate first
+    total_size = 0
+    file_count = 0
+    for root, dirs, files in os.walk(sp):
+        for f in files:
+            try:
+                total_size += os.path.getsize(os.path.join(root, f))
+                file_count += 1
+            except OSError:
+                pass
+
+    def generate_zip():
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, mode='w', compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf:
+            if os.path.isfile(sp):
+                zf.write(sp, os.path.basename(sp))
+                buffer.seek(0)
+                yield buffer.read()
+                return
+            for root, dirs, files in os.walk(sp):
+                for file in files:
+                    file_path = os.path.join(root, file)
+                    arcname = os.path.relpath(file_path, os.path.dirname(sp))
+                    try:
+                        zf.write(file_path, arcname)
+                        # Flush periodically to stream chunks
+                        if buffer.tell() > 5 * 1024 * 1024:  # every 5MB
+                            buffer.seek(0)
+                            yield buffer.read()
+                            buffer.seek(0)
+                            buffer.truncate()
+                    except (OSError, PermissionError):
+                        continue
+        buffer.seek(0)
+        remaining = buffer.read()
+        if remaining:
+            yield remaining
+
+    return StreamingResponse(
+        generate_zip(),
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": f'attachment; filename="{zip_name}"',
+            "X-File-Count": str(file_count),
+            "X-Estimated-Size": str(total_size),
+        }
     )
 
 @router.get("/stats")

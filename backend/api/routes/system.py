@@ -22,7 +22,7 @@ async def system_info():
         "disk_used": used,
         "disk_free": free,
         "settings": settings,
-        "version": "1.0.1",
+        "version": "1.1.0",
     }
 
 @router.put("/settings")

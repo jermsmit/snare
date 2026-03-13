@@ -1,4 +1,4 @@
-/* ─── SNARE v1.0.1 Frontend ─── */
+/* ─── SNARE v1.1.0 Frontend ─── */
 
 const API = {
   async get(path) {
@@ -59,6 +59,26 @@ function tool_tag(t) {
 
 function statusColor(s) {
   return {queued:'var(--text-2)',running:'var(--yellow)',done:'var(--green)',error:'var(--red)',cancelled:'var(--text-2)'}[s] || 'var(--text-2)';
+}
+
+function confirm_dialog(title, message, confirmLabel = 'Confirm', danger = false) {
+  return new Promise(resolve => {
+    const overlay = document.createElement('div');
+    overlay.className = 'modal-overlay';
+    overlay.style.display = 'flex';
+    overlay.innerHTML = `
+      <div class="modal" style="max-width:420px">
+        <div class="modal-header"><h2>${title}</h2></div>
+        <div class="modal-body"><p style="color:var(--text-1);line-height:1.6">${message}</p></div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" id="cd-cancel">Cancel</button>
+          <button class="btn ${danger ? 'btn-danger' : 'btn-primary'}" id="cd-confirm">${confirmLabel}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(overlay);
+    overlay.querySelector('#cd-cancel').onclick = () => { overlay.remove(); resolve(false); };
+    overlay.querySelector('#cd-confirm').onclick = () => { overlay.remove(); resolve(true); };
+  });
 }
 
 /* ─── ROUTER ─── */
@@ -124,15 +144,11 @@ async function renderDashboard(el) {
               : badge(j.status)}
           </div>`).join('')}
     </div>`;
-
   el.querySelectorAll('[data-page]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); navigate(a.dataset.page); }));
-
-  // Only poll if something is active — use targeted stat updates, don't re-render whole page
   if (jobs.some(j => j.status === 'running' || j.status === 'queued')) {
     pagePollers.dash = setInterval(async () => {
       try {
         const [s, si] = await Promise.all([API.get('/jobs/stats'), API.get('/system/info')]);
-        // Update only stat values, don't re-render
         const cards = el.querySelectorAll('.stat-card .stat-value');
         if (cards.length >= 6) {
           cards[0].textContent = s.total ?? 0;
@@ -142,7 +158,6 @@ async function renderDashboard(el) {
           cards[4].textContent = s.errors ?? 0;
           cards[5].textContent = fmt_bytes(si.disk_free);
         }
-        // If nothing active anymore, stop polling and refresh activity list
         if ((s.running ?? 0) + (s.queued ?? 0) === 0) {
           clearInterval(pagePollers.dash);
           renderDashboard(el);
@@ -217,13 +232,11 @@ async function renderQueue(el) {
     catch(e) { toast('Delete failed: ' + e.message, 'error'); }
   }));
 
-  // Update queue badge
   const badgeEl = document.getElementById('queue-badge');
   const active = counts.running + counts.queued;
   badgeEl.style.display = active > 0 ? '' : 'none';
   badgeEl.textContent = active;
 
-  // Targeted row updates — only update status/progress cells, don't re-render table
   if (jobs.some(j => j.status === 'running' || j.status === 'queued')) {
     pagePollers.queue = setInterval(async () => {
       try {
@@ -241,7 +254,6 @@ async function renderQueue(el) {
             progCell.innerHTML = `<div class="progress-wrap"><div class="progress-bar"><div class="progress-fill ${j.status==='running'?'running':''}" style="width:${j.progress}%"></div></div><span class="progress-pct">${j.progress}%</span></div>`;
           }
         });
-        // Update badge
         const updatedCounts = {running:0, queued:0};
         updated.forEach(j => { if (updatedCounts[j.status] !== undefined) updatedCounts[j.status]++; });
         const a = updatedCounts.running + updatedCounts.queued;
@@ -295,11 +307,42 @@ async function renderArchive(el) {
   const stats = await API.get('/archive/stats');
   el.innerHTML = `
     <div class="stat-grid" style="grid-template-columns:repeat(2,1fr);max-width:360px;margin-bottom:24px">
-      <div class="stat-card"><div class="stat-label">Files</div><div class="stat-value accent">${stats.total_files}</div></div>
-      <div class="stat-card"><div class="stat-label">Total Size</div><div class="stat-value">${fmt_bytes(stats.total_size)}</div></div>
+      <div class="stat-card"><div class="stat-label">Files</div><div class="stat-value accent" id="arc-file-count">${stats.total_files}</div></div>
+      <div class="stat-card"><div class="stat-label">Total Size</div><div class="stat-value" id="arc-total-size">${fmt_bytes(stats.total_size)}</div></div>
     </div>
-    <div class="section-header"><span class="section-title">Downloads</span></div>
+    <div class="section-header">
+      <span class="section-title">Downloads</span>
+      <div style="display:flex;gap:8px">
+        <a href="/api/archive/download-zip" class="btn btn-ghost btn-sm" title="Download entire archive as ZIP">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M10 3v10M6 9l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M3 15h14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          Download All (ZIP)
+        </a>
+        <button class="btn btn-danger btn-sm" id="delete-all-btn">
+          <svg viewBox="0 0 20 20" fill="none"><path d="M6 8l.5 8h7l.5-8M4 6h12M8 6V4h4v2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Delete All
+        </button>
+      </div>
+    </div>
     <div id="file-browser"></div>`;
+
+  document.getElementById('delete-all-btn').addEventListener('click', async () => {
+    const ok = await confirm_dialog(
+      'Delete Entire Archive',
+      '⚠️ This will permanently delete <strong>all downloaded files</strong> from the server. This cannot be undone.<br><br>Are you absolutely sure?',
+      'Delete Everything',
+      true
+    );
+    if (!ok) return;
+    try {
+      const res = await API.del('/archive/delete-all');
+      toast(`Deleted archive (${res.items_removed} items removed)`, 'info');
+      // Refresh stats
+      const stats = await API.get('/archive/stats');
+      document.getElementById('arc-file-count').textContent = stats.total_files;
+      document.getElementById('arc-total-size').textContent = fmt_bytes(stats.total_size);
+      await loadFileBrowser('', document.getElementById('file-browser'));
+    } catch(e) { toast('Delete failed: ' + e.message, 'error'); }
+  });
 
   await loadFileBrowser('', document.getElementById('file-browser'));
 }
@@ -309,19 +352,19 @@ async function loadFileBrowser(path, container) {
   try {
     const data = await API.get('/archive/browse' + (path ? '?path=' + encodeURIComponent(path) : ''));
 
-    if (data.items.length === 0) {
+    if (data.items.length === 0 && !path) {
       container.innerHTML = `<div class="empty-state"><svg viewBox="0 0 20 20" fill="none"><rect x="2" y="5" width="16" height="12" rx="1" stroke="currentColor" stroke-width="1.5"/></svg><p>No files downloaded yet</p></div>`;
       return;
     }
 
     let html = '';
 
-    // Breadcrumb
     if (path) {
       const parent = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '';
-      html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-bottom:8px">
+      html += `<div style="font-family:var(--font-mono);font-size:11px;color:var(--text-2);margin-bottom:8px;display:flex;align-items:center;gap:8px">
         <span class="breadcrumb-back" data-path="${parent}" style="cursor:pointer;color:var(--accent)">← Back</span>
-        &nbsp;/&nbsp;${path.replace(/\//g, ' / ')}
+        <span>/ ${path.replace(/\//g, ' / ')}</span>
+        <a href="/api/archive/download-zip?path=${encodeURIComponent(path)}" class="btn btn-ghost btn-sm" style="margin-left:auto">⬇ ZIP this folder</a>
       </div>`;
     }
 
@@ -329,24 +372,32 @@ async function loadFileBrowser(path, container) {
       <thead><tr><th>Name</th><th>Type</th><th>Size</th><th>Actions</th></tr></thead>
       <tbody>`;
 
-    data.items.forEach(item => {
-      const icon = item.type === 'dir' ? '📁' : item.type === 'video' ? '🎬' : item.type === 'audio' ? '🎵' : item.type === 'image' ? '🖼️' : '📄';
-      const size = item.type === 'dir' ? '—' : fmt_bytes(item.size);
-      const isMedia = ['video','audio','image'].includes(item.type);
-      html += `<tr>
-        <td style="font-family:var(--font-mono);font-size:12px;cursor:${item.type==='dir'?'pointer':'default'}" class="${item.type==='dir'?'browse-dir':''}" data-path="${item.path}">
-          ${icon} ${item.name}
-        </td>
-        <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">${item.type}</td>
-        <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">${size}</td>
-        <td class="td-actions">
-          ${item.type !== 'dir' ? `
-            ${isMedia ? `<button class="btn btn-ghost btn-sm preview-file" data-path="${item.path}" data-type="${item.type}" data-name="${item.name}">▶ Preview</button>` : ''}
-            <a href="/api/archive/download?path=${encodeURIComponent(item.path)}" class="btn btn-primary btn-sm" download="${item.name}">⬇ Download</a>
-          ` : `<button class="btn btn-ghost btn-sm browse-dir" data-path="${item.path}">Open →</button>`}
-        </td>
-      </tr>`;
-    });
+    if (data.items.length === 0) {
+      html += `<tr><td colspan="4"><div class="empty-state" style="padding:30px"><p>Empty folder</p></div></td></tr>`;
+    } else {
+      data.items.forEach(item => {
+        const icon = item.type === 'dir' ? '📁' : item.type === 'video' ? '🎬' : item.type === 'audio' ? '🎵' : item.type === 'image' ? '🖼️' : '📄';
+        const size = item.type === 'dir' ? `${item.child_count ?? 0} items` : fmt_bytes(item.size);
+        const isMedia = ['video','audio','image'].includes(item.type);
+        html += `<tr>
+          <td style="font-family:var(--font-mono);font-size:12px;cursor:${item.type==='dir'?'pointer':'default'}" class="${item.type==='dir'?'browse-dir':''}" data-path="${item.path}">
+            ${icon} ${item.name}
+          </td>
+          <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">${item.type}</td>
+          <td style="font-family:var(--font-mono);font-size:11px;color:var(--text-2)">${size}</td>
+          <td class="td-actions">
+            ${item.type !== 'dir' ? `
+              ${isMedia ? `<button class="btn btn-ghost btn-sm preview-file" data-path="${item.path}" data-type="${item.type}" data-name="${item.name}">▶ Preview</button>` : ''}
+              <a href="/api/archive/download?path=${encodeURIComponent(item.path)}" class="btn btn-ghost btn-sm" download="${item.name}">⬇ Download</a>
+            ` : `
+              <a href="/api/archive/download-zip?path=${encodeURIComponent(item.path)}" class="btn btn-ghost btn-sm">⬇ ZIP</a>
+              <button class="btn btn-ghost btn-sm browse-dir" data-path="${item.path}">Open →</button>
+            `}
+            <button class="btn btn-danger btn-sm delete-item" data-path="${item.path}" data-name="${item.name}" data-isdir="${item.type==='dir'}">🗑</button>
+          </td>
+        </tr>`;
+      });
+    }
 
     html += `</tbody></table></div>`;
     container.innerHTML = html;
@@ -360,8 +411,32 @@ async function loadFileBrowser(path, container) {
     container.querySelectorAll('.preview-file').forEach(btn => {
       btn.addEventListener('click', () => openMediaModal(btn.dataset.path, btn.dataset.type, btn.dataset.name));
     });
+    container.querySelectorAll('.delete-item').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const isDir = btn.dataset.isdir === 'true';
+        const ok = await confirm_dialog(
+          `Delete ${isDir ? 'Folder' : 'File'}`,
+          `Permanently delete <strong>${btn.dataset.name}</strong>${isDir ? ' and all its contents' : ''}?<br>This cannot be undone.`,
+          'Delete',
+          true
+        );
+        if (!ok) return;
+        try {
+          await API.del(`/archive/delete?path=${encodeURIComponent(btn.dataset.path)}`);
+          toast(`Deleted: ${btn.dataset.name}`, 'info');
+          // Refresh stats
+          const stats = await API.get('/archive/stats');
+          const fc = document.getElementById('arc-file-count');
+          const ts = document.getElementById('arc-total-size');
+          if (fc) fc.textContent = stats.total_files;
+          if (ts) ts.textContent = fmt_bytes(stats.total_size);
+          // Reload current folder
+          await loadFileBrowser(path, container);
+        } catch(e) { toast('Delete failed: ' + e.message, 'error'); }
+      });
+    });
   } catch(e) {
-    container.innerHTML = `<div class="empty-state"><p style="color:var(--red)">Error loading files: ${e.message}</p></div>`;
+    container.innerHTML = `<div class="empty-state"><p style="color:var(--red)">Error: ${e.message}</p></div>`;
   }
 }
 
@@ -369,9 +444,7 @@ async function loadFileBrowser(path, container) {
 function openMediaModal(path, type, name) {
   const streamUrl = `/api/archive/stream?path=${encodeURIComponent(path)}`;
   const dlUrl = `/api/archive/download?path=${encodeURIComponent(path)}`;
-  const modal = document.getElementById('modal-media');
   document.getElementById('media-modal-title').textContent = name;
-
   const content = document.getElementById('media-modal-content');
   if (type === 'video') {
     content.innerHTML = `<video controls autoplay style="max-width:100%;max-height:65vh;border-radius:6px;background:#000;display:block" src="${streamUrl}"></video>`;
@@ -385,10 +458,9 @@ function openMediaModal(path, type, name) {
   } else if (type === 'image') {
     content.innerHTML = `<img src="${streamUrl}" style="max-width:100%;max-height:70vh;border-radius:6px;object-fit:contain;display:block;margin:0 auto">`;
   }
-
   document.getElementById('media-download-btn').href = dlUrl;
   document.getElementById('media-download-btn').download = name;
-  modal.style.display = 'flex';
+  document.getElementById('modal-media').style.display = 'flex';
 }
 
 document.getElementById('close-media-modal').addEventListener('click', () => {
@@ -402,9 +474,8 @@ async function renderCookies(el) {
   el.innerHTML = `
     <div class="info-box" style="margin-bottom:20px">
       <strong>How cookie authentication works:</strong><br>
-      Create a profile for each site (e.g. YouTube, Instagram). Export cookies from your browser using
-      the <code>Cookie-Editor</code> extension (Chrome/Firefox), then import the JSON here.
-      Snare will use these cookies when downloading from that domain.
+      Create a profile for each site. Export cookies using the <code>Cookie-Editor</code> extension
+      (Chrome/Firefox), then import the JSON here. Snare uses these cookies when downloading from that domain.
     </div>
     <div class="section-header">
       <span class="section-title">Cookie Profiles (${profiles.length})</span>
@@ -476,9 +547,7 @@ function openImportCookieModal(profile_id, profile_name, contentEl) {
       <label>Cookies JSON</label>
       <textarea id="cookie-json" placeholder='[{"name":"...", "value":"...", "domain":"..."}]'></textarea>
     </div>
-    <div class="warn-box" style="margin-top:4px;font-size:12px">
-      ⚠ Cookies grant access to your accounts. Keep them private.
-    </div>
+    <div class="warn-box" style="margin-top:4px;font-size:12px">⚠ Cookies grant access to your accounts. Keep them private.</div>
     <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px">
       <button class="btn btn-ghost" id="ci-cancel">Cancel</button>
       <button class="btn btn-primary" id="ci-save">Import</button>
@@ -606,7 +675,7 @@ document.querySelectorAll('.modal-overlay').forEach(overlay => {
   });
 });
 
-/* ─── SYSTEM STATUS POLLER (slow — 10s) ─── */
+/* ─── SYSTEM STATUS POLLER ─── */
 async function pollSystem() {
   try {
     const [info, stats] = await Promise.all([API.get('/system/info'), API.get('/jobs/stats')]);

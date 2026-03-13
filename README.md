@@ -335,3 +335,41 @@ Snare is a frontend and orchestration layer built on top of:
 - [gallery-dl](https://github.com/mikf/gallery-dl) — image gallery downloader
 - [FFmpeg](https://ffmpeg.org/) — media processing
 - [FastAPI](https://fastapi.tiangolo.com/) — Python web framework
+
+---
+
+## ⬆️ Upgrading Snare
+
+Upgrading preserves your existing downloads, settings, database, and config file. Only application code and dependencies are updated.
+
+### From git
+
+```bash
+cd snare
+git pull
+sudo bash installer/install.sh --upgrade
+```
+
+### From a zip download
+
+```bash
+unzip snare.zip
+cd snare
+sudo bash installer/install.sh --upgrade
+```
+
+The upgrade process:
+1. Updates system packages
+2. Updates yt-dlp to the latest release
+3. Updates gallery-dl to the latest release
+4. Updates Python packages in the venv
+5. Stops the running service
+6. Replaces application files
+7. **Preserves** your `.env` config
+8. **Preserves** all downloaded files
+9. **Preserves** your database (jobs, cookie profiles, settings)
+10. Restarts the service
+
+### What's new in each version
+
+See [CHANGELOG.md](CHANGELOG.md) for full release notes.
