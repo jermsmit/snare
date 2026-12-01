@@ -3,6 +3,7 @@ import shutil
 import mimetypes
 import zipfile
 import io
+from urllib.parse import quote
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
@@ -86,7 +87,6 @@ async def download_file(path: str):
         sp,
         media_type=mime or 'application/octet-stream',
         filename=filename,
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'}
     )
 
 @router.delete("/delete")
@@ -175,11 +175,17 @@ async def download_zip(path: str = ""):
         if remaining:
             yield remaining
 
+    encoded_name = quote(zip_name, safe="")
+    disposition = (
+        f'attachment; filename="{zip_name}"'
+        if encoded_name == zip_name
+        else f"attachment; filename*=utf-8''{encoded_name}"
+    )
     return StreamingResponse(
         generate_zip(),
         media_type="application/zip",
         headers={
-            "Content-Disposition": f'attachment; filename="{zip_name}"',
+            "Content-Disposition": disposition,
             "X-File-Count": str(file_count),
             "X-Estimated-Size": str(total_size),
         }
